@@ -1,0 +1,491 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monday List Take-Home</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: RecruiterGTM site language. One dark world, square corners, condensed uppercase heads, pipeline rows as the spec. */
+:root {
+  --bg: #0a0a0c;
+  --bg-raised: #111014;
+  --card: #1a181d;
+  --line: #2b2a32;
+  --fg: #f4f3f7;
+  --muted: #adabb3;
+  --label: #93919a;
+  --violet: #8800ff;
+  --violet-text: #b9a3ff;
+  --signal: #60cff0;
+  --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 400 17px/1.6 var(--body); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.bar { border-bottom: 1px solid var(--line); }
+header.bar .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 18px; flex-wrap: wrap; }
+.brand { font: 700 18px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; display: flex; align-items: center; gap: 10px; }
+.brand i { display: inline-grid; place-items: center; width: 26px; height: 26px; background: var(--violet); font-style: normal; font-size: 14px; }
+.brand b { color: var(--violet-text); font-weight: 700; }
+.tag { font: 600 12.5px/1 var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--label); }
+
+h1, h2, h3 { font-family: var(--display); font-weight: 700; text-transform: uppercase; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(40px, 7vw, 68px); line-height: .98; letter-spacing: -.008em; }
+h2 { font-size: clamp(28px, 4vw, 36px); line-height: 1.05; letter-spacing: .005em; }
+h3 { font-size: 21px; line-height: 1.15; letter-spacing: .02em; }
+.hl { color: var(--violet-text); }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.eyebrow { font: 600 12.5px/1 var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--label); }
+
+.hero { padding-block: 64px 48px; display: grid; gap: 24px; }
+.hero .lead { max-width: 64ch; color: var(--muted); font-size: 18px; }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); margin-top: 12px; }
+.facts div { padding: 16px 18px; border-right: 1px solid var(--line); display: grid; gap: 6px; min-width: 0; align-content: start; }
+.facts div:last-child { border-right: 0; }
+.facts strong { font: 700 22px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+
+section.block { padding-block: 56px; border-top: 1px solid var(--line); display: grid; gap: 24px; }
+.part-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.part-head .letter { font: 700 clamp(44px, 6vw, 60px)/.9 var(--display); color: var(--violet-text); }
+.prose { display: grid; gap: 14px; max-width: 66ch; color: var(--muted); }
+.prose strong { color: var(--fg); font-weight: 600; }
+
+
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; min-width: 720px; }
+th { text-align: left; font: 600 12.5px/1 var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--label); padding: 16px 18px; border-bottom: 1px solid var(--line); background: var(--bg-raised); }
+td { padding: 16px 18px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); font-size: 15.5px; }
+tr:last-child td { border-bottom: 0; }
+td.no { font: 700 18px/1.3 var(--display); color: var(--label); font-variant-numeric: tabular-nums; width: 56px; }
+td.co { font: 700 18px/1.25 var(--display); text-transform: uppercase; color: var(--fg); letter-spacing: .02em; width: 170px; }
+td.co span { display: block; font: 400 13.5px/1.4 var(--body); text-transform: none; letter-spacing: 0; color: var(--label); margin-top: 4px; }
+
+.card { background: var(--bg-raised); border: 1px solid var(--line); padding: 22px 24px; display: grid; gap: 10px; }
+.card ul { gap: 6px; }
+
+.tasks { display: grid; border: 1px solid var(--line); }
+.tasks article { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 20px; padding: 26px 24px; border-bottom: 1px solid var(--line); }
+.tasks article:last-child { border-bottom: 0; }
+.tasks .n { font: 700 26px/1 var(--display); color: var(--violet-text); font-variant-numeric: tabular-nums; }
+.tasks .body { display: grid; gap: 12px; min-width: 0; }
+
+ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
+li::marker { color: var(--violet-text); }
+code { font: 500 .92em/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--signal); }
+
+.rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); }
+.rules div { padding: 20px 22px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; min-width: 0; align-content: start; }
+.rules div:nth-child(odd) { border-right: 1px solid var(--line); }
+.rules div:nth-last-child(-n+2) { border-bottom: 0; }
+.rules h3 { font-size: 18px; }
+.rules p { color: var(--muted); font-size: 16px; }
+
+.docs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.doc { border: 1px solid var(--line); background: var(--bg-raised); min-width: 0; }
+.doc-head { display: grid; gap: 8px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+.doc-head h3 { font-size: 22px; }
+.doc-body { padding: 4px 22px 22px; }
+.doc h4 { font: 600 12.5px/1 var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--violet-text); margin: 22px 0 10px; }
+.doc ul { font-size: 15.5px; }
+.doc ul li { color: var(--muted); }
+.doc .said { color: var(--fg); }
+dl.kv { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); margin: 0; border-top: 1px solid var(--line); }
+dl.kv dt, dl.kv dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+dl.kv dt { color: var(--label); padding-right: 14px; }
+dl.kv dd { color: var(--fg); }
+
+.cta { background: var(--bg-raised); border: 1px solid var(--line); padding: 32px; display: grid; gap: 16px; }
+footer { padding-block: 32px 48px; color: var(--label); font-size: 14px; border-top: 1px solid var(--line); }
+
+@media screen and (max-width: 760px) {
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts div:nth-child(2) { border-right: 0; }
+  .facts div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+  .rules { grid-template-columns: minmax(0, 1fr); }
+  .rules div:nth-child(odd) { border-right: 0; }
+  .rules div:nth-last-child(2) { border-bottom: 1px solid var(--line); }
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  dl.kv { grid-template-columns: minmax(0, 1fr); }
+  dl.kv dt { border-bottom: 0; padding-bottom: 0; }
+  .tasks article { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 22px 18px; }
+  .hero { padding-block: 40px 32px; }
+  section.block { padding-block: 40px; }
+  .cta { padding: 24px 20px; }
+}
+@page { size: A4; margin: 12mm 0; }
+@media print {
+  /* match the dark canvas Chrome paints into the page margins */
+  :root { --bg: #121212; --bg-raised: #19181d; --card: #212025; }
+  html, body { background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-size: 14.5px; }
+  .hero { padding-block: 24px 28px; }
+  /* block, not grid: Chrome drops content when a grid splits across pages */
+  section.block, .docs, .tasks, .prose { display: block; }
+  .prose > * + * { margin-top: 12px; }
+  .prose { break-inside: avoid; }
+  section.block { padding-block: 28px; }
+  section.block > * + *, .docs > * + * { margin-top: 18px; }
+  table { min-width: 0; }
+  section.block > .eyebrow { display: block; }
+  h2, h3, h4, .eyebrow, .part-head { break-after: avoid; }
+  section.part { break-before: page; }
+  .tasks article, .card, .rules div, .facts, tr, .cta, dl.kv, .doc ul, .doc-head, footer { break-inside: avoid; }
+}
+</style>
+</head><body>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="brand"><i aria-hidden="true">R</i><span>Recruiter<b>GTM</b></span></div>
+    <span class="tag">Product Engineer / GTM Engineer assessment</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <span class="eyebrow">Assessment brief</span>
+    <h1>The <span class="hl">Monday List</span></h1>
+    <p class="lead">The role covers two kinds of work: go-to-market work for recruitment agencies (signals, account lists, outreach copy) and the product that runs it. The assessment has one part for each: Part A is a GTM research and writing exercise and Part B is a building exercise. Both use the same fictional client, described in a launch brief and launch call notes like the ones RecruiterGTM works from, and both are completed before the interview.</p>
+    <div class="facts">
+      <div><span class="eyebrow">Part A: GTM</span><strong>About 1 hour 30</strong><span class="muted">Research and writing. No code.</span></div>
+      <div><span class="eyebrow">Part B: Building</span><strong>About 5.5 hours</strong><span class="muted">6.5 at most. Both parts are due 5 days after the confirmed start date.</span></div>
+      <div><span class="eyebrow">Stack</span><strong>Open</strong><span class="muted">RecruiterGTM uses TypeScript, Next.js, Supabase, Python and Vercel.</span></div>
+      <div><span class="eyebrow">AI tools</span><strong>Allowed</strong><span class="muted">Any tool. Document how it was used.</span></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div style="display:grid;gap:14px">
+      <span class="eyebrow">The client</span>
+      <h2>Northbeam <span class="hl">Talent</span></h2>
+      <p class="muted" style="max-width:66ch">Two documents describe the client: the launch brief, sent before the launch call, and the notes from the call itself. Where they differ, the call notes are more recent. Both parts of the assessment depend on details in them. Every company and person named here is fictional.</p>
+    </div>
+    <div class="docs">
+      <article class="doc">
+        <div class="doc-head"><span class="eyebrow">Sent before the launch call, Fri 27 Nov 2026</span><h3>Launch brief</h3></div>
+        <div class="doc-body">
+          <h4>The basics</h4>
+          <dl class="kv">
+            <dt>Client</dt><dd>Alex Hart, founder, Northbeam Talent (London)</dd>
+            <dt>Niche</dt><dd>Senior data and ML engineers for Series A to C startups</dd>
+            <dt>Team</dt><dd>3 recruiters: Alex and two consultants, Sam and Jo</dd>
+            <dt>Engagement</dt><dd>BD signal engine and client review page, 90-day managed pilot</dd>
+            <dt>Term</dt><dd>Thu 3 Dec 2026 to Wed 3 Mar 2027</dd>
+            <dt>ATS</dt><dd>Bullhorn. Stays the system of record.</dd>
+          </dl>
+          <h4>Background</h4>
+          <ul>
+            <li class="said">"Every Monday I spend the morning on job boards guessing who is hiring."</li>
+            <li class="said">"Half of what I send goes to companies that filled the role last month or only hire through their own team."</li>
+            <li>Manual today: a spreadsheet of about 300 target companies checked by hand, no record of who was contacted when, and copy rewritten from scratch each week.</li>
+            <li>12 placements in 2026, mostly at Series B fintech and healthtech companies.</li>
+          </ul>
+          <h4>Client ICP (intake form)</h4>
+          <dl class="kv">
+            <dt>Industries</dt><dd>Fintech, healthtech, B2B SaaS</dd>
+            <dt>Stage</dt><dd>Series A to C</dd>
+            <dt>Headcount</dt><dd>30 to 500</dd>
+            <dt>Geography</dt><dd>UK and US</dd>
+            <dt>Roles placed</dt><dd>Senior, Staff and Principal ML Engineer; Senior Data Engineer; ML Platform Engineer</dd>
+            <dt>Decision maker</dt><dd>Head of Data or VP Engineering; CTO at companies under 100 staff</dd>
+            <dt>Intent signal</dt><dd>An open role in a function Northbeam places</dd>
+          </dl>
+          <h4>Protected clients (never contact)</h4>
+          <ul>
+            <li>Orbit Freight, last fee March 2026</li>
+            <li>Copperline, last fee June 2026</li>
+            <li>Halden Bank, last fee September 2025</li>
+          </ul>
+          <h4>Scope sold</h4>
+          <ul>
+            <li>A weekly signal list, split into open role, other signal and no signal.</li>
+            <li>The top 20 accounts each week, with a contact and a first message.</li>
+            <li>A review page where Alex approves, sends back or rewrites each message.</li>
+            <li>Not in scope: replies and conversations, candidate sourcing, interviews and closing.</li>
+          </ul>
+          <h4>What we need from Alex</h4>
+          <ul>
+            <li>Past and current clients, with last-fee dates.</li>
+            <li>Three messages he has sent that worked.</li>
+            <li>Sign-off on each week's list and copy.</li>
+          </ul>
+          <h4>Ground rules</h4>
+          <ul>
+            <li>Never promise reply rates, meetings or revenue.</li>
+            <li>Nothing is sent without Alex's approval.</li>
+            <li>Northbeam's data is used for this engagement only.</li>
+          </ul>
+        </div>
+      </article>
+      <article class="doc">
+        <div class="doc-head"><span class="eyebrow">Tue 1 Dec 2026, 42 minutes</span><h3>Launch call notes</h3></div>
+        <div class="doc-body">
+          <h4>Decisions</h4>
+          <ul>
+            <li>Geography: UK first, London and Manchester. US limited to New York and Boston, and only from week 3.</li>
+            <li>Roles: Senior and Staff ML Engineer first. Data Engineer roles count only when the company also has an ML role open. "Head of" roles are retained work and outside this pilot.</li>
+            <li>Company size: nothing under 30 staff. <span class="said">"Seed companies don't pay agency fees."</span></li>
+            <li>Contacts: hiring managers only. <span class="said">"Never the talent team. They block agencies."</span></li>
+            <li>Protected clients: off limits for 12 months after the last fee.</li>
+            <li>Cadence: list and copy every Monday by 9:00 UK time. Alex reviews by Tuesday noon.</li>
+          </ul>
+          <h4>Alex's facts</h4>
+          <ul>
+            <li>Fees: 20% of first-year base, contingent, with a 3-month guarantee.</li>
+            <li>Salary bands: Senior ML Engineer £90k to £115k in London, $190k to $240k in New York.</li>
+            <li>What works: a LinkedIn connection request, then a message two days after acceptance. Email gets about 4% replies. InMail is <span class="said">"a waste"</span>.</li>
+            <li>Voice: British English, short sentences, no buzzwords. Signs off "Alex". Never opens with "I hope you're well".</li>
+          </ul>
+          <h4>Asks to check against scope</h4>
+          <ul>
+            <li>A Slack alert when someone replies.</li>
+            <li>A CV formatter for candidate submissions.</li>
+            <li class="said">"Can it tell me when a company's talent lead leaves?"</li>
+          </ul>
+          <h4>Not discussed</h4>
+          <ul>
+            <li>Sending domains.</li>
+            <li>Whether Sam and Jo send under their own names.</li>
+          </ul>
+          <h4>Open items</h4>
+          <ul>
+            <li>Alex to confirm Copperline's last-fee date.</li>
+            <li>How the first batch is approved: review page or a call.</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="block part">
+    <div class="part-head"><span class="letter">A</span><div style="display:grid;gap:8px"><span class="eyebrow">Part A: GTM. About 1 hour 30 minutes</span><h2>Research, sort and <span class="hl">write</span></h2></div></div>
+
+    <div class="tasks">
+      <article>
+        <span class="n">A0</span>
+        <div class="body">
+          <h3>Research (about 45 minutes)</h3>
+          <ul>
+            <li>Find 5 real companies that fit Northbeam, as the launch brief and call notes define it, and have a reason to hear from an agency this week. Use Exa's free tier or any other free source.</li>
+            <li>For each: the signal in one line, its date, a source URL that was opened and read, the person to contact and why that person, and the list it belongs in (open role, other signal, no signal).</li>
+            <li>Signals older than 30 days do not count. Product launches, partnerships and general news do not count on their own.</li>
+            <li>Write one first message, for the strongest of the five, as a LinkedIn note or an email.</li>
+            <li>List the searches or queries used.</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+
+    <p class="muted" style="max-width:66ch">For A1 to A3, Northbeam's researcher has found five accounts and one candidate the owner can market. Use only the facts below.</p>
+
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>No.</th><th>Company</th><th>What the researcher found</th><th>Contact</th></tr></thead>
+        <tbody>
+          <tr><td class="no">01</td><td class="co">Lumen Ledger<span>Payments, Series B, London, 140 staff</span></td><td>"Senior ML Engineer, Fraud" first posted 9 Nov, taken down, and posted again on 2 Dec.</td><td>Priya Nair, Head of Data Science</td></tr>
+          <tr><td class="no">02</td><td class="co">Quarry Labs<span>Developer tools, Series A, New York, 45 staff</span></td><td>Tom Reyes started as VP Engineering on 17 Nov. No data or ML roles open.</td><td>Tom Reyes, VP Engineering</td></tr>
+          <tr><td class="no">03</td><td class="co">Fernhill Health<span>Healthtech, Series C, Manchester, 380 staff</span></td><td>Head of Talent left in October. 6 engineering roles open, 2 of them in ML.</td><td>Dan Okafor, VP Engineering</td></tr>
+          <tr><td class="no">04</td><td class="co">Orbit Freight<span>Logistics, Series B, Austin, 90 staff</span></td><td>No open roles and no news in the last 90 days.</td><td>Head of Engineering (name not found)</td></tr>
+          <tr><td class="no">05</td><td class="co">Unnamed (stealth)<span>AI infrastructure, Seed, San Francisco, 12 staff</span></td><td>"Founding ML Engineer" posted on a public job board on 28 Nov. Company name not public.</td><td>Co-founder (name not public)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <span class="eyebrow">The candidate Northbeam can market</span>
+      <ul>
+        <li>Senior ML engineer, 7 years of experience. Has agreed to be marketed anonymously; their name and employer may not be shared without their approval.</li>
+        <li>Built fraud and risk models at a Series C fintech handling about 2 million transactions a day.</li>
+        <li>Python, PyTorch, feature stores, model monitoring. Based in London, open to hybrid, one month's notice.</li>
+      </ul>
+    </div>
+
+    <div class="tasks">
+      <article>
+        <span class="n">A1</span>
+        <div class="body">
+          <h3>Sort and order</h3>
+          <ul>
+            <li>Put each account in one of three lists: open role, other signal, or no signal.</li>
+            <li>Give the order Northbeam should work them in this week, with one line of reasoning per account.</li>
+            <li>Name any account that should not be contacted yet, and why.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">A2</span>
+        <div class="body">
+          <h3>First messages</h3>
+          <ul>
+            <li>A LinkedIn connection note to Priya Nair at Lumen Ledger. 300 characters at most.</li>
+            <li>An email to Tom Reyes at Quarry Labs. 150 words at most, with a subject line.</li>
+            <li>An email to Dan Okafor at Fernhill Health that markets the candidate above. 150 words at most, with a subject line.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">A3</span>
+        <div class="body">
+          <h3>Follow-up</h3>
+          <ul>
+            <li>A follow-up to the Quarry Labs email, sent 5 days later with no reply. 80 words at most.</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+
+    <div class="card">
+      <span class="eyebrow">Copy rules</span>
+      <ul>
+        <li>Use only the facts given above, or for A0, facts from the cited sources. Do not invent clients, placements, numbers, mutual connections or news.</li>
+        <li>Open on one specific fact. No compliments.</li>
+        <li>Do not open with "I hope this finds you well", "I came across your profile" or "I wanted to reach out".</li>
+        <li>Do not mention lists, campaigns or sequences. Do not promise results.</li>
+        <li>Sentence case. Write as Alex, in the voice described in the call notes.</li>
+      </ul>
+    </div>
+    <p class="muted"><strong style="color:var(--fg);font-weight:600">Deliverable:</strong> one document (Google Doc or PDF) with A0 to A3 in order.</p>
+  </section>
+
+  <section class="block part">
+    <div class="part-head"><span class="letter">B</span><div style="display:grid;gap:8px"><span class="eyebrow">Part B: Building. About 5.5 hours</span><h2>Build Monday's list <span class="hl">for real</span></h2></div></div>
+    <div class="prose">
+      <p>Part B turns Part A into a working system on real public data. An open role on a company's own careers page is the strongest public hiring signal. Greenhouse, Lever and Ashby publish job boards as public JSON. Other sources are allowed if they are public and free.</p>
+    </div>
+
+    <div class="tasks">
+      <article>
+        <span class="n">B1</span>
+        <div class="body">
+          <h3>Signals</h3>
+          <ul>
+            <li>Build a seed list of at least 150 companies that could plausibly be Northbeam clients. Document the method in the README.</li>
+            <li>Pull their open roles and classify each posting: is it a role Northbeam places, as the launch brief and call notes define it? Use a model where it improves the result. Send the model only the fields the decision needs.</li>
+            <li>Apply the protected-client rule from the call notes, with its dates.</li>
+            <li>Detect at least one of these signals: the same role posted again 21 or more days apart, or 4 or more roles in one function within 30 days.</li>
+            <li>Sort companies into the three lists from Part A: open role, other signal, no signal.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">B2</span>
+        <div class="body">
+          <h3>Running it every week</h3>
+          <ul>
+            <li>A second run must not create duplicate rows or pay again for postings already classified.</li>
+            <li>A role that has disappeared is marked closed, not deleted.</li>
+            <li>A run never changes a decision, comment or rewrite the owner has made on the review page.</li>
+            <li>If a message changes after the owner approved it, the review page shows that it changed.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">B3</span>
+        <div class="body">
+          <h3>Evals</h3>
+          <ul>
+            <li>Label at least 50 postings by hand and commit the labels as a readable file. Do not reuse any labelled posting as an example in the prompt.</li>
+            <li>Report precision and recall for the classifier and for a keyword baseline on the same set.</li>
+            <li>Report the cost of classifying 100 postings and the reason for the model choice.</li>
+            <li>Document the main error patterns.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">B4</span>
+        <div class="body">
+          <h3>Accounts and copy</h3>
+          <ul>
+            <li>Rank the top 20 companies. Explain the score in one sentence a recruiter would follow.</li>
+            <li>For each: a one-line signal, the signal date, a source URL, a contact the call notes allow and why that person, a first message that follows the Part A copy rules, and a "check first" note where something needs a human look.</li>
+            <li>Contacts come from public sources only. A job title is acceptable where a name is not public.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">B5</span>
+        <div class="body">
+          <h3>Review page</h3>
+          <ul>
+            <li>One page for the owner. Per company: the signal, the contact, the message, and three actions: approve, send back with a comment, or write their own version.</li>
+            <li>Each decision records who made it and when, and can be read back from storage.</li>
+            <li>No login is required. The README states, in five sentences or fewer, how 30 agencies' data would be kept apart on one database.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">B6</span>
+        <div class="body">
+          <h3>Notes</h3>
+          <ul>
+            <li>A message to the owner, 150 words at most: what they receive this week and the one thing needed from them.</li>
+            <li>A one-page README: how to run it, decisions and reasons, what was cut, and what breaks first at 30 agencies.</li>
+            <li>A walkthrough video of 10 minutes or less, showing the system running.</li>
+          </ul>
+        </div>
+      </article>
+      <article>
+        <span class="n">B7</span>
+        <div class="body">
+          <h3>Proposal (about 30 minutes)</h3>
+          <p class="muted">One page proposing the next workflow or product Northbeam would pay for, based on what Parts A and B showed. Written only; nothing to build. It covers:</p>
+          <ul>
+            <li>The problem, in the owner's words.</li>
+            <li>Who uses it, and how often.</li>
+            <li>The smallest version worth shipping.</li>
+            <li>How success would be measured within 30 days.</li>
+            <li>What it costs to run, and what could go wrong.</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="block">
+    <span class="eyebrow">Ground rules</span>
+    <h2>Applies to <span class="hl">both parts</span></h2>
+    <div class="rules">
+      <div><h3>Public and free data only</h3><p>No paid enrichment and no scraping behind a login. LinkedIn profiles found through search may be cited; automated LinkedIn scraping is not allowed. Exa's free tier, on a personal key, is enough for Part A.</p></div>
+      <div><h3>No outreach</h3><p>No message, email or connection request goes to any real person. All copy stays in the submission.</p></div>
+      <div><h3>Model spend</h3><p>Under $25 for Part B, reimbursed against a receipt. Keys stay out of the repository.</p></div>
+      <div><h3>Scope</h3><p>If the time runs out, reduce scope. A smaller system that works end to end is preferred over several partial parts. The README lists what was cut and why.</p></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <span class="eyebrow">Assessment criteria</span>
+    <h2>What is <span class="hl">assessed</span></h2>
+    <div class="prose">
+      <p><strong>Research.</strong> Signals are real, recent and sourced, and noise is left out.</p>
+      <p><strong>Targeting.</strong> The lists, order and contacts are ones a real agency owner would act on.</p>
+      <p><strong>Copy.</strong> Messages are specific, follow the rules and would be sent as written.</p>
+      <p><strong>Measured AI.</strong> The classifier's accuracy, cost and failure modes are shown, not claimed.</p>
+      <p><strong>Safe weekly runs.</strong> Re-runs, closed roles and the owner's decisions behave as specified.</p>
+      <p><strong>Product.</strong> The review page works on a phone without instructions.</p>
+      <p><strong>Product sense.</strong> The proposal names a real client problem and the smallest version worth shipping.</p>
+      <p><strong>Communication.</strong> Decisions are explained clearly in the README and in plain language in the client message.</p>
+      <p>The interview includes a 45-minute review of both parts: a walkthrough and one small live change.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="cta">
+      <span class="eyebrow">Submission</span>
+      <h2>Reply to the email <span class="hl">this brief came with</span></h2>
+      <p class="muted">Both parts in one reply, within 5 days of the confirmed start date.</p>
+      <ul>
+        <li>Part A: the document.</li>
+        <li>Part B: a link to the repository (public, or shared with GitHub user <code>hamza-rgtm</code>), a link to the running review page or steps to run it locally, the walkthrough video link, the B7 proposal, and the client message pasted in the email.</li>
+      </ul>
+      <p class="muted">Questions may be sent at any point. Questions about Northbeam's needs are answered in the client's voice.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">RecruiterGTM. Northbeam Talent and every company and person named in this brief are fictional.</div>
+</footer>
+</body></html>

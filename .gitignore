@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/monday.db*
+out/
+.env
+data/*.backup-*.csv
+docs/part_a_working_draft.md
+SUBMISSION_CHECKLIST.md
