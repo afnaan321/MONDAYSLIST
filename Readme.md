@@ -5,13 +5,19 @@ Every Monday it reads the public job boards of about 180 target companies and ch
 ## Run it (Windows PowerShell, Python 3.10+)
 
 ```powershell
-python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt
-$env:EXA_API_KEY = "..."                   # Exa free tier; keys never go in the repo
+python start.py
+```
+
+That one command installs anything missing, reads the Exa key from `EXA_API_KEY` or a git-ignored `.env` file (it asks once if neither exists), and opens http://127.0.0.1:5000. While this week's research runs in the background, the page shows each step with a progress bar. This takes three to five minutes, and then the page turns into the list. The seed list is refreshed from funding news once a week. The job boards, the news, the ranking, the messages and `reports/` are refreshed on every start. A start on a new day spends about $1.30 of Exa credit, and a restart on the same day reuses the cached searches. Use `--no-run` to open the last list without new research, and `--lan` to open it from a phone on the same Wi-Fi.
+
+The same steps one at a time, plus the tests and the eval:
+
+```powershell
 python -m unittest tests.test_offline -v   # offline self-test, no keys needed
 python -m monday.seed_builder --merge      # refresh the seed list from funding news
 python -m monday.run                       # weekly run; safe to repeat
 python -m monday.export                    # reports/: top 20, lists, client message, spend
-python -m monday.app                       # review page, http://127.0.0.1:5000 (--lan for a phone)
+python -m monday.app --no-run              # the review page only
 python -m evals.make_label_sheet           # label evals/labels.csv by hand, then:
 python -m evals.run_eval                   # writes evals/report.md
 ```

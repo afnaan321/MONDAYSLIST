@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from monday import app as review_app
-from monday import classify, copywriter, db, news, run, seed_builder, signals
+from monday import classify, copywriter, db, news, progress, run, seed_builder, signals
 from monday.config import AGENCY_ID as A
 
 RUN1 = date(2026, 12, 14)
@@ -244,6 +244,33 @@ class WeeklyRunTests(unittest.TestCase):
         finally:
             review_app.connect = db.connect
             db.DB_PATH = original
+
+
+    def test_loading_screen_then_list(self):
+        self.weekly(RUN1)
+        review_app.connect = lambda: db.connect(self.path)
+        try:
+            c = review_app.app.test_client()
+            progress.begin()
+            progress.step("boards", "3 companies")
+            progress.count(1, 3)
+            page = c.get("/").get_data(as_text=True)
+            self.assertIn("Preparing this week's list", page)
+            st = c.get("/status.json").get_json()
+            self.assertEqual(st["status"], "running")
+            self.assertEqual([s["state"] for s in st["steps"][:2]], ["skipped", "active"])
+            self.assertEqual(st["steps"][1]["pct"], 33)
+            self.assertIn("Lumenco", c.get("/list").get_data(as_text=True))   # the last list stays reachable
+            progress.finish(ok=True)
+            page = c.get("/").get_data(as_text=True)
+            self.assertNotIn("Preparing this week's list", page)
+            self.assertIn("Lumenco", page)
+            progress.begin()
+            progress.finish(ok=False, error="RuntimeError: boom")
+            self.assertIn("The research stopped before it finished", c.get("/").get_data(as_text=True))
+        finally:
+            progress.reset()
+            review_app.connect = db.connect
 
 
 class UnitTests(unittest.TestCase):

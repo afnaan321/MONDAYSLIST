@@ -26,7 +26,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timezone
 
-from . import classify, config, copywriter, exa, fetch, news, rank, signals
+from . import classify, config, copywriter, exa, fetch, news, progress, rank, signals
 from .db import connect
 from .seed import load_manual_signals, load_seed
 
@@ -157,6 +157,7 @@ def fetch_all(conn, seed_rows, run_id, run_day, reader=fetch.read_company, worke
                 failed.append(f"{name}: {read['error']}")
             for k, v in counts.items():
                 totals[k] += v
+            progress.count(i, len(seed_rows))
             if i % 25 == 0:
                 print(f"  ...{i}/{len(seed_rows)} companies read")
     conn.commit()
@@ -285,11 +286,17 @@ def run_weekly(conn, run_date: date, *, client=None, model: str = config.MODEL, 
 
     if not skip_fetch:
         print(f"Reading {len(seed_rows)} job boards...")
+        progress.step("boards", f"{len(seed_rows)} companies on the seed list")
         stats["fetch"] = fetch_all(conn, seed_rows, run_id, run_day, reader=reader, workers=workers)
+        progress.detail(f"{stats['fetch']['boards_ok']} boards read, {stats['fetch']['new']} new postings")
+    else:
+        progress.skip("boards", "Skipped: using the postings already stored")
 
     print("Classifying new postings...")
+    progress.step("classify", "Matching job titles to the roles Northbeam places")
     cstats = classify_open_postings(conn, run_date, client, model, max_spend)
     stats["classify"] = cstats
+    progress.detail(f"{cstats['candidates']} roles in Northbeam's cities checked")
     if str(cstats.get("stopped", "")).startswith("model unavailable"):
         client = None                            # no point trying the model again for the messages
     # Use the rules classifier for anything the model has not answered this week (all of it with no key).
@@ -302,17 +309,23 @@ def run_weekly(conn, run_date: date, *, client=None, model: str = config.MODEL, 
     news_spend = 0.0
     if searcher is None:
         stats["news"] = {"skipped": "no Exa key, or --no-news"}
+        progress.skip("news", "Skipped: no Exa key")
     else:
         in_scope = [companies[n] for n in seed_names
                     if not rank.excluded_reason(companies[n], run_date) and news.in_scope(companies[n], run_date)]
         print(f"Searching the news for {len(in_scope)} companies...")
+        progress.step("news", f"Funding, leadership and expansion news for {len(in_scope)} companies")
         llm_left = max(0.0, max_spend - cstats.get("spend_usd", 0))
         nstats, news_found = news.collect(conn, A, in_scope, run_date, searcher, client, model,
                                           exa_cap=exa_cap, llm_cap=llm_left)
         news_spend = nstats.get("spend_usd", 0.0)
         stats["news"] = nstats
+        progress.detail(f"{nstats.get('with_articles', 0)} companies in the news, {nstats.get('signals', 0)} signals found")
+        if (nstats.get("exa") or {}).get("stopped"):
+            progress.warn(f"News search stopped early: {nstats['exa']['stopped']}")
 
     print("Finding signals and ranking...")
+    progress.step("rank", f"Scoring {len(seed_names)} companies")
     results = []
     for name in seed_names:
         c = companies[name]
@@ -348,9 +361,14 @@ def run_weekly(conn, run_date: date, *, client=None, model: str = config.MODEL, 
         r["rank"] = i
 
     print("Writing first messages for the top accounts...")
+    n_top = min(config.TOP_N, len(ranked))
+    progress.step("messages", f"One note for each of the top {n_top} accounts")
     copy_spend = 0.0
+    written = 0
     for r in results:
         if r.get("rank"):
+            written += 1
+            progress.count(written, n_top)
             facts = copywriter.build_facts(r["company"], r["contact"], r["signal_line"], r["signal_date"],
                                            r["list"], r["role_title"])
             remaining = max_spend - cstats.get("spend_usd", 0) - news_spend - copy_spend
@@ -458,7 +476,7 @@ def main(argv=None) -> int:
     print("\nTop accounts:")
     for rk, name, lst, sc, line in stats["top"]:
         print(f"{rk:>2}. {name:<24} {lst:<13} {sc:>6}  {line[:90]}")
-    print("\nOpen the review page with:  python -m monday.app")
+    print("\nReview page:  python start.py   (or  python -m monday.app --no-run  for the page only)")
     return 0
 
 

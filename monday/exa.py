@@ -26,6 +26,8 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime, timezone
 
+from . import progress
+
 SEARCH_URL = "https://api.exa.ai/search"
 TIMEOUT = 45
 RETRIES = 2
@@ -190,6 +192,7 @@ def search_many(conn, agency_id: str, jobs: list[tuple[str, dict]], budget: ExaB
     skipped = 0
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         for i, (key, purpose, params, resp, err) in enumerate(pool.map(call, todo), 1):
+            progress.count(i, len(todo))
             if resp is None:
                 if err == "skipped":
                     skipped += 1

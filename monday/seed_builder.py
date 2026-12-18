@@ -44,7 +44,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from . import classify, config, exa
+from . import classify, config, exa, progress
 from .classify import cost_usd
 from .db import ROOT, connect
 from .seed import SEED_PATH, load_seed
@@ -428,6 +428,20 @@ def merge_into_seed(rows: list[dict], path: Path = SEED_PATH) -> dict:
     return {"added": added, "sourced": sourced, "backup": str(backup)}
 
 
+def last_refresh(conn) -> datetime | None:
+    """When the seed builder last bought a search (UTC), or None if it never ran.
+    The review page's one-command start uses this to refresh the seed list once a week."""
+    row = conn.execute("SELECT MAX(created_at) AS t FROM exa_searches WHERE agency_id=? AND purpose LIKE 'seed:%'",
+                       (A,)).fetchone()
+    if not row or not row["t"]:
+        return None
+    try:
+        t = datetime.fromisoformat(row["t"])
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 # ---------------------------------------------------------------- command line
 def main(argv=None) -> int:
     try:
@@ -487,6 +501,7 @@ def main(argv=None) -> int:
             print(f"  Exa stopped: {es['stopped']}")
         articles = collect_articles(responses)
         print(f"{len(articles)} unique articles. Reading them...")
+        progress.detail(f"Reading {len(articles)} funding articles")
         found, ms = read_all(conn, client, articles, args.model, args.max_spend)
     finally:
         conn.close()
@@ -516,6 +531,7 @@ def main(argv=None) -> int:
             return 1
         print(f"Seed list updated: {m['added']} companies added, {m['sourced']} stages given a source. "
               f"Backup: {m['backup']}")
+        progress.detail(f"{m['added']} new companies added to the seed list")
     else:
         print("Review the file, then run again with --merge to add the new companies (no extra cost: all cached).")
     return 0
