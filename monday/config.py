@@ -6,7 +6,7 @@ Every rule the recruiter might want to change lives in this one file.
 from __future__ import annotations
 
 import os
-from datetime import date
+from datetime import date, timedelta
 
 AGENCY_ID = "northbeam"           # every row in the database is scoped to an agency
 OWNER_NAME = "Alex"
@@ -63,7 +63,9 @@ NEWS_KINDS_TO_WARN = ("layoffs", "acquired")                      # become a "ch
 
 
 def pilot_week(run_date: date) -> int:
-    return (run_date - PILOT_START).days // 7 + 1
+    """Pilot weeks follow the Monday lists: week 1 is w/c Mon 7 Dec, week 3 is w/c Mon 21 Dec."""
+    first_monday = PILOT_START + timedelta(days=(7 - PILOT_START.weekday()) % 7)
+    return max(1, (run_date - first_monday).days // 7 + 1)
 
 
 def us_in_scope(run_date: date) -> bool:

@@ -18,6 +18,7 @@ from flask import Flask, abort, jsonify, redirect, render_template_string, reque
 
 from . import config
 from .db import connect
+from .rank import SCORE_SENTENCE
 
 A = config.AGENCY_ID
 app = Flask(__name__)
@@ -131,6 +132,7 @@ PAGE = """<!doctype html>
 <main>
   {% if flash %}<div class="flash {{ 'ok' if flash_ok else '' }}">{{ flash }}</div>{% endif %}
   {% if not run %}<p>No finished run yet. Run <code>python -m monday.run</code> first.</p>{% endif %}
+  {% if cards %}<p class="old">How the order is set: {{ score_sentence }}</p>{% endif %}
   {% for c in cards %}
   <section class="card" id="c{{ loop.index }}">
     <div class="top"><span class="co">{{ c.company }}</span><span class="tag {{ c.list }}">{{ 'Open role' if c.list == 'open_role' else 'Other signal' }}</span></div>
@@ -206,6 +208,7 @@ def index():
                               "msg": dict(msg) if msg else None, "state": state})
         flash = request.args.get("flash", "")
         return render_template_string(PAGE, run=run, cards=cards, counts=counts, reviewer=request.cookies.get(NAME_COOKIE, ""),
+                                      score_sentence=SCORE_SENTENCE,
                                       flash=flash, flash_ok=request.args.get("ok") == "1")
     finally:
         conn.close()

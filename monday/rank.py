@@ -1,9 +1,6 @@
 """Sort companies into Northbeam's lists, score them, and pick the contact.
 
-The score, in one sentence a recruiter can follow:
-    "A company ranks higher the more senior ML roles it has open (up to three count),
-     the newer those roles are, and if a role was reposted or it is hiring fast;
-     a named hiring manager breaks ties."
+The score, in one sentence a recruiter can follow: see SCORE_SENTENCE below.
 """
 from __future__ import annotations
 
@@ -13,6 +10,10 @@ from datetime import date
 from . import config
 from .classify import is_ml
 from .signals import CompanySignals
+
+SCORE_SENTENCE = ("A company ranks higher the more senior ML roles it has open (up to three count) and the newer "
+                  "they are, with extra points when a role was reposted, it is hiring fast or the news shows a fresh "
+                  "funding round or engineering leader; a named hiring manager breaks ties.")
 
 TALENT_WORDS = re.compile(r"\b(talent|recruit\w*|people|hr|human resources|acquisition|sourcer)\b", re.I)
 
