@@ -3,14 +3,14 @@
 Usage (from the project folder):
     python -m monday.run                      # normal Monday run, dated today
     python -m monday.run --date 2026-12-14    # run as if it were that date
-    python -m monday.run --no-llm             # keyword rule and templates only, no API spend
+    python -m monday.run --no-llm             # rules and templates only, no model spend (also the default with no ANTHROPIC_API_KEY)
     python -m monday.run --skip-fetch         # re-rank from stored postings, no network
     python -m monday.run --max-spend 2.50     # stop model calls once a run has spent $2.50
     python -m monday.run --no-news            # skip the Exa news search (no EXA_API_KEY needed)
     python -m monday.run --max-exa-spend 1.00 # stop Exa searches once a run has spent $1.00
 
-The news search runs when EXA_API_KEY is set and the model is available (it needs the
-model to read the articles). --skip-fetch skips the job boards only, not the news.
+The news search runs whenever EXA_API_KEY is set. With no model (no ANTHROPIC_API_KEY, or
+--no-llm) the articles are read by rules instead. --skip-fetch skips the job boards only.
 
 Safe to run as often as you like:
   - postings are upserted, never duplicated; a vanished role is marked closed
@@ -190,6 +190,8 @@ def classify_open_postings(conn, run_date: date, client, model: str, max_spend: 
     conn.commit()
     if not client or not todo:
         stats["pending"] = len(todo)
+        if not client:
+            stats["by_rules"] = len(todo)          # no model: these are answered by classify_rules
         return stats
 
     import anthropic
@@ -240,7 +242,7 @@ def classify_open_postings(conn, run_date: date, client, model: str, max_spend: 
 
 def postings_with_classes(conn, company: str, run_date: date, model: str, use_keyword_fallback: bool) -> list[dict]:
     """Every posting for a company with role_family/seniority/places attached.
-    Source of each answer: model (cached), keyword (fallback when the model was not used), prefilter."""
+    Source of each answer: model (cached), rules (classify_rules, when the model was not used), prefilter."""
     out = []
     for r in conn.execute("SELECT * FROM postings WHERE agency_id=? AND company=?", (A, company)):
         p = dict(r)
@@ -255,9 +257,9 @@ def postings_with_classes(conn, company: str, run_date: date, model: str, use_ke
             p.update(role_family="other", seniority="unknown", places=0, reason="no technical words in title",
                      class_source="prefilter")
         elif use_keyword_fallback:
-            k = classify.classify_keyword(p)
+            k = classify.classify_rules(p)
             p.update(role_family=k["role_family"], seniority=k["seniority"], places=k["places"],
-                     reason="keyword rule", class_source="keyword")
+                     reason=k["reason"], class_source="rules")
         else:
             p.update(role_family=None, seniority=None, places=0, reason="not classified yet", class_source="pending")
         out.append(p)
@@ -290,7 +292,7 @@ def run_weekly(conn, run_date: date, *, client=None, model: str = config.MODEL, 
     stats["classify"] = cstats
     if str(cstats.get("stopped", "")).startswith("model unavailable"):
         client = None                            # no point trying the model again for the messages
-    # Use the keyword rule for anything the model has not answered this week, and say so on the card.
+    # Use the rules classifier for anything the model has not answered this week (all of it with no key).
     keyword_fallback = client is None or cstats.get("pending", 0) > 0
 
     seed_names = [c["name"] for c in seed_rows]
@@ -300,8 +302,6 @@ def run_weekly(conn, run_date: date, *, client=None, model: str = config.MODEL, 
     news_spend = 0.0
     if searcher is None:
         stats["news"] = {"skipped": "no Exa key, or --no-news"}
-    elif client is None:
-        stats["news"] = {"skipped": "the model is needed to read the articles (--no-llm or no API key)"}
     else:
         in_scope = [companies[n] for n in seed_names
                     if not rank.excluded_reason(companies[n], run_date) and news.in_scope(companies[n], run_date)]
@@ -384,7 +384,7 @@ def main(argv=None) -> int:
         pass
     ap = argparse.ArgumentParser(description="Northbeam weekly signal run")
     ap.add_argument("--date", help="run date YYYY-MM-DD (default: today)")
-    ap.add_argument("--no-llm", action="store_true", help="no model calls: keyword rule and message templates")
+    ap.add_argument("--no-llm", action="store_true", help="no model calls: rules classifier, rules news reading, templates")
     ap.add_argument("--skip-fetch", action="store_true", help="do not read job boards; re-rank stored postings")
     ap.add_argument("--model", default=config.MODEL)
     ap.add_argument("--max-spend", type=float, default=config.MAX_SPEND_PER_RUN_USD, help="US$ cap for model calls in this run")
@@ -400,7 +400,11 @@ def main(argv=None) -> int:
         return 2
 
     client = None
-    if not args.no_llm:
+    if args.no_llm:
+        print("--no-llm: rules classifier, rules news reading and message templates (no model spend).")
+    elif not classify.model_key_present():
+        print("No ANTHROPIC_API_KEY: rules classifier, rules news reading and message templates (no model spend).")
+    else:
         try:
             client = classify.make_client()
         except Exception as e:  # noqa: BLE001
@@ -428,8 +432,12 @@ def main(argv=None) -> int:
     if f:
         print(f"Boards read: {f['boards_ok']} ok, {f['boards_failed']} failed | postings new {f['new']}, "
               f"updated {f['updated']}, closed {f['closed']}, reopened {f['reopened']}")
-    print(f"Classifier: {c['candidates']} candidates, {c['cached']} already classified (no cost), "
-          f"{c['model_calls']} model calls, {c['errors']} errors, {c.get('pending', 0)} pending")
+    if c.get("by_rules") is not None:
+        print(f"Classifier: {c['candidates']} candidates, {c['by_rules']} classified by rules (no model, no cost), "
+              f"{c['cached']} already classified by the model earlier")
+    else:
+        print(f"Classifier: {c['candidates']} candidates, {c['cached']} already classified (no cost), "
+              f"{c['model_calls']} model calls, {c['errors']} errors, {c.get('pending', 0)} left to the rules")
     if c.get("stopped"):
         print(f"  Model calls stopped: {c['stopped']}")
     n = stats.get("news", {})

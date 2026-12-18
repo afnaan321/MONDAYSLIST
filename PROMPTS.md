@@ -1,5 +1,14 @@
 # System prompts and search queries
 
+> **This submission ran without a model key.** Each model step below has a rules version that ran instead, at no cost:
+>
+> - `classify.classify_rules`: role family and seniority from the title, department and description.
+> - `news.read_rules`: what a headline reports, only when the headline names the company.
+> - `seed_builder.extract_rules`: "<Company> raises <amount> <round>" headlines.
+> - `copywriter.template_candidates`: a note matched to the signal, checked by the same copy rules.
+>
+> The prompts below are what the system sends once `ANTHROPIC_API_KEY` is set. They are covered by the offline tests with a fake model. The Exa searches at the end ran as written.
+
 Every prompt the system sends to a model, word for word, and every search it sends to Exa.
 This file is generated from the code (`monday/classify.py`, `monday/copywriter.py`,
 `monday/news.py`, `monday/seed_builder.py`); if the two ever differ, the code is what runs.

@@ -107,6 +107,13 @@ def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
     return (input_tokens * pin + output_tokens * pout) / 1_000_000
 
 
+def model_key_present() -> bool:
+    """True if a Claude API credential is set in the environment. Without one, every step
+    that would use the model falls back to its rules version."""
+    import os
+    return bool((os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or "").strip())
+
+
 def make_client():
     import anthropic
     return anthropic.Anthropic(max_retries=4)
@@ -140,6 +147,90 @@ def classify_llm(client, p: dict, model: str) -> dict:
         "cost_usd": cost_usd(model, resp.usage.input_tokens, resp.usage.output_tokens),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+# ---------------------------------------------------------------- rules classifier (no model needed)
+# Used whenever no model is available (no ANTHROPIC_API_KEY, or --no-llm). It reads the
+# same fields the model would (title, department, start of the description) and returns
+# the same answer shape, so the rest of the system does not care which one ran.
+R_EXEC = re.compile(r"\b(head of|director|vp|vice president|chief|cto|cdo|co-?founder)\b", re.I)
+R_MANAGER = re.compile(r"\bmanager\b", re.I)
+R_JUNIOR = re.compile(r"\b(intern|internship|graduate|grad|junior|jr|associate|apprentice|trainee|entry[- ]level)\b", re.I)
+R_MID_LEVEL = re.compile(r"\b(ii|2|l3|e3|mid[- ]level)\b", re.I)
+R_PRINCIPAL = re.compile(r"\b(principal|distinguished)\b", re.I)
+R_STAFF = re.compile(r"\bstaff\b", re.I)
+R_SENIOR = re.compile(r"\b(senior|sr|snr|lead|iii|l5|e5|founding)\b\.?", re.I)
+R_YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:years|yrs)", re.I)
+
+R_ML_PLATFORM = re.compile(r"\bmlops\b|\b(ml|machine learning|ai)\s*(platform|infrastructure|infra|ops|systems)\b|"
+                           r"\b(platform|infrastructure)\s+engineer\w*\W+(ml|machine learning|ai)\b", re.I)
+R_ML_ENG = re.compile(r"\b(machine learning|ml|deep learning|computer vision|nlp|llm|genai|gen ai|ai/ml|ml/ai|applied ai|"
+                      r"applied ml|ai)\s*(/\s*\w+\s*)?(engineer|engineering|developer)\b|\bml\s*eng\b|"
+                      r"\b(engineer|developer)\w*\s*[,\-–(/:]\s*(machine learning|ml|ai/ml|ml/ai|applied ml|deep learning)\b", re.I)
+R_AI_ENGINEER = re.compile(r"\b(ai|genai|gen ai|llm|applied ai)\s+engineer", re.I)
+R_RESEARCH = re.compile(r"\bresearch\s+(scientist|engineer)\b|\bresearcher\b", re.I)
+R_SCIENTIST = re.compile(r"\b(scientist|data science|quant\w*|statistician)\b", re.I)
+R_DATA_ENG = re.compile(r"\b(data|big data|data platform|data infrastructure|dataops|etl|pipeline)\s*engineer\w*\b", re.I)
+R_ANALYTICS = re.compile(r"\b(analytics engineer|analyst|bi engineer|business intelligence)\b", re.I)
+R_SOFTWARE = re.compile(r"\b(engineer\w*|developer|sre|devops|architect|programmer)\b", re.I)
+# Description words that show an "AI Engineer" really builds ML systems, not just calls an API.
+R_ML_WORK = re.compile(r"\b(train(ing|ed)?|fine[- ]?tun\w*|pytorch|tensorflow|jax|model (evaluation|serving|training|deployment)|"
+                       r"inference|feature store|embeddings?|retrieval|rag|evals?|mlops|deep learning|transformers?|"
+                       r"recommender|ranking models?|classifiers?)\b", re.I)
+
+
+def rules_seniority(title: str, description: str) -> str:
+    if R_EXEC.search(title):
+        return "head_or_above"
+    if R_JUNIOR.search(title):
+        return "junior"
+    if R_PRINCIPAL.search(title):
+        return "principal"
+    if R_STAFF.search(title):
+        return "staff"
+    if R_SENIOR.search(title):
+        return "senior"
+    if R_MID_LEVEL.search(title):
+        return "mid"
+    years = [int(y) for y in R_YEARS.findall(description or "") if int(y) < 30]
+    if years and max(years) >= 5:
+        return "senior"
+    return "mid" if years else "unknown"
+
+
+def rules_family(title: str, department: str, description: str) -> tuple[str, str]:
+    """(role_family, reason)."""
+    if R_MANAGER.search(title):
+        return "other", "people-manager title"
+    if R_RESEARCH.search(title):
+        return "research", "research title"
+    if R_ML_PLATFORM.search(title):
+        return "ml_platform", "ML platform or MLOps title"
+    if R_AI_ENGINEER.search(title) and not re.search(r"\b(machine learning|ml)\b", title, re.I):
+        hits = {m.group(0).lower() for m in R_ML_WORK.finditer(description or "")}
+        if len(hits) >= 2:
+            return "ml_engineer", f"AI Engineer title; description shows ML work ({', '.join(sorted(hits)[:3])})"
+        return "software_engineer", "AI Engineer title, but the description does not show model work"
+    if R_ML_ENG.search(title):
+        return "ml_engineer", "ML engineer title"
+    if R_SCIENTIST.search(title):
+        return "data_scientist", "scientist title"
+    if R_ANALYTICS.search(title):
+        return "other", "analytics title"
+    if R_DATA_ENG.search(title):
+        return "data_engineer", "data engineer title"
+    if R_SOFTWARE.search(title):
+        return "software_engineer", "engineering title outside ML and data"
+    return "other", "not an engineering title"
+
+
+def classify_rules(p: dict) -> dict:
+    """Rules version of the classifier: same fields in, same answer shape out, no cost."""
+    title = p.get("title") or ""
+    desc = (p.get("description") or "")[:DESCRIPTION_CHARS * 3]
+    fam, why = rules_family(title, p.get("department") or "", desc)
+    sen = rules_seniority(title, desc)
+    return {"role_family": fam, "seniority": sen, "places": int(places(fam, sen)), "reason": f"rules: {why}; seniority {sen}"}
 
 
 # ---------------------------------------------------------------- keyword baseline (for the eval)

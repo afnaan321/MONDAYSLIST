@@ -3,6 +3,7 @@
 Usage:
     python -m evals.run_eval                              # default model (config.MODEL)
     python -m evals.run_eval --model claude-haiku-5-5     # compare a cheaper model
+    python -m evals.run_eval --rules                      # the rules classifier (default with no ANTHROPIC_API_KEY)
 
 Reports, on the same labelled set:
   - keyword baseline: precision, recall, F1
@@ -62,8 +63,12 @@ def pattern_of(title: str) -> str:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=config.MODEL)
+    ap.add_argument("--rules", action="store_true", help="score the rules classifier instead of the model")
     args = ap.parse_args(argv)
-    model = args.model
+    use_rules = args.rules or not classify.model_key_present()
+    model = "rules" if use_rules else args.model
+    if use_rules and not args.rules:
+        print("No ANTHROPIC_API_KEY: scoring the rules classifier (what the weekly run uses without a model).")
 
     if not LABELS.exists():
         print("No evals/labels.csv yet. Run `python -m evals.make_label_sheet` and label it first.")
@@ -84,11 +89,14 @@ def main(argv=None):
         p = dict(db) if db else {"title": r["title"], "department": r.get("department"), "description": ""}
         if not db:
             print(f"  ! {r['company']} / {r['title']}: not in the database, classifying from the title only")
-        h = classify.classify_hash(p, model)
-        cached = conn.execute("SELECT * FROM classifications WHERE classify_hash=?", (h,)).fetchone()
-        if cached:
-            res = dict(cached)
+        if use_rules:
+            res = dict(classify.classify_rules(p), cost_usd=0.0)
+        elif conn.execute("SELECT 1 FROM classifications WHERE classify_hash=?",
+                          (classify.classify_hash(p, model),)).fetchone():
+            res = dict(conn.execute("SELECT * FROM classifications WHERE classify_hash=?",
+                                    (classify.classify_hash(p, model),)).fetchone())
         else:
+            h = classify.classify_hash(p, model)
             if client is None:
                 client = classify.make_client()
             try:
@@ -128,17 +136,26 @@ def main(argv=None):
 
     errors = [o for o in out if o["model"] != o["label"]]
     by_pattern = Counter((pattern_of(o["title"]), "false yes" if o["model"] else "false no") for o in errors)
+    who = "Rules classifier (title, department, description)" if use_rules else "Model"
     lines = [
         f"# Classifier eval ({datetime.now(timezone.utc).date()})", "",
         f"Labelled postings: **{len(out)}** ({sum(o['label'] for o in out)} yes, {sum(1 - o['label'] for o in out)} no). "
-        f"Model: `{model}`, prompt {classify.PROMPT_VERSION}. No labelled posting appears in the prompt (it has no examples).", "",
+        + ("Classifier: the rules in `monday/classify.py` (`classify_rules`), written before labelling; no labelled posting "
+           "was used to tune them." if use_rules else
+           f"Model: `{model}`, prompt {classify.PROMPT_VERSION}. No labelled posting appears in the prompt (it has no examples)."),
+        "",
         "| Method | Precision | Recall | F1 | TP | FP | FN | TN |", "|---|---|---|---|---|---|---|---|",
     ]
-    for name, m in [("Keyword baseline (title only)", m_kw), ("Model", m_llm), ("Pipeline: prefilter + model", m_pipe)]:
+    for name, m in [("Keyword baseline (title only)", m_kw), (who, m_llm), (f"Pipeline: prefilter + {who.split(' (')[0].lower()}", m_pipe)]:
         lines.append(f"| {name} | {pct(m['precision'])} | {pct(m['recall'])} | {pct(m['f1'])} | {m['tp']} | {m['fp']} | {m['fn']} | {m['tn']} |")
-    lines += ["", f"**Cost of classifying 100 postings with `{model}`: ${per_100:.3f}** "
-              f"(from real token counts: mean ${sum(costs) / max(len(costs), 1):.5f} per posting).", "",
-              "## Where the model is wrong", ""]
+    if use_rules:
+        lines += ["", "**Cost of classifying 100 postings: $0.00.** The rules run locally with no model call. "
+                  "The model path (`claude-opus-5-5`, about one call per posting) is built and tested offline, "
+                  "but was not run because no API key was available for this submission.", ""]
+    else:
+        lines += ["", f"**Cost of classifying 100 postings with `{model}`: ${per_100:.3f}** "
+                  f"(from real token counts: mean ${sum(costs) / max(len(costs), 1):.5f} per posting).", ""]
+    lines += [f"## Where the {'rules are' if use_rules else 'model is'} wrong", ""]
     if not errors:
         lines.append("No disagreements with the labels.")
     else:
@@ -146,7 +163,7 @@ def main(argv=None):
         lines.append("|---|---|---|")
         for (pat, kind), n in by_pattern.most_common():
             lines.append(f"| {pat} | {kind} | {n} |")
-        lines += ["", "| Company | Title | Label | Model | Model's reason | Your note |", "|---|---|---|---|---|---|"]
+        lines += ["", "| Company | Title | Label | Said | Reason given | Your note |", "|---|---|---|---|---|---|"]
         for o in errors:
             lines.append(f"| {o['company']} | {o['title']} | {o['label']} | {o['model']} "
                          f"({o['role_family']}, {o['seniority']}) | {o['model_reason']} | {o['your_note']} |")

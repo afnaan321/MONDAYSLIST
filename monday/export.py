@@ -154,9 +154,11 @@ def spend_report(conn) -> str:
     runs = one("SELECT COUNT(*) FROM runs WHERE agency_id=? AND finished_at IS NOT NULL", A)
     model_total = classify_usd + news_usd + seed_usd + copy_usd
     per100 = (classify_usd / n_class * 100) if n_class else 0.0
+    who = (f"Model: `{config.MODEL}` unless a run said otherwise." if model_total > 0 else
+           "No model calls were made (no API key): the rules versions did the classifying, reading and drafting.")
     return "\n".join([
         "# Spend to date (from the database)", "",
-        f"{int(runs)} finished weekly runs. Model: `{config.MODEL}` unless a run said otherwise.", "",
+        f"{int(runs)} finished weekly runs. {who}", "",
         "| Item | US$ |", "|---|---:|",
         f"| Role classifier ({int(n_class)} postings, ${per100:.2f} per 100) | {classify_usd:.2f} |",
         f"| News reading (weekly runs) | {news_usd:.2f} |",

@@ -6,7 +6,7 @@ Every Monday it reads the public job boards of about 180 target companies and ch
 
 ```powershell
 python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt
-$env:ANTHROPIC_API_KEY = "..."; $env:EXA_API_KEY = "..."   # keys never go in the repo
+$env:EXA_API_KEY = "..."                   # Exa free tier; keys never go in the repo
 python -m unittest tests.test_offline -v   # offline self-test, no keys needed
 python -m monday.seed_builder --merge      # refresh the seed list from funding news
 python -m monday.run                       # weekly run; safe to repeat
@@ -16,7 +16,9 @@ python -m evals.make_label_sheet           # label evals/labels.csv by hand, the
 python -m evals.run_eval                   # writes evals/report.md
 ```
 
-The weekly run also takes these flags: `--no-llm` (no spend), `--no-news` (skip Exa) and `--date 2026-12-21` (run as if it were that day).
+This submission runs with **no model key**. The classifier, the news reader, the seed reader and the message writer each have a rules version that runs locally at no cost. The Claude path (`claude-opus-5-5`) is built in and covered by the offline tests, and switches on by itself when `ANTHROPIC_API_KEY` is set.
+
+The weekly run also takes these flags: `--no-llm` (force rules), `--no-news` (skip Exa) and `--date 2026-12-21` (run as if it were that day).
 
 ## Decisions and reasons
 
@@ -32,18 +34,23 @@ The weekly run also takes these flags: `--no-llm` (no spend), `--no-news` (skip 
   - A failed board read changes nothing.
   - Every model answer and every Exa search is cached by a hash of exactly what was sent, so a re-run never pays twice.
   - The run never writes to `decisions`.
-- **Classifier.** A free keyword prefilter goes first. The model then sees only the title, department and the first 1,200 characters of the description, never the company or location. The "Northbeam places this" rule is applied in code. Prompts are in [PROMPTS.md](PROMPTS.md).
+- **Classifier.** A free keyword prefilter goes first. Then `classify_rules` reads the title, department and description:
+  - It finds the role family: ML, ML platform, data engineering, data science, research or other.
+  - It finds the seniority from the title, or from the years of experience asked for.
+  - For an "AI Engineer" title, it counts as ML work only if the description shows model work (training, fine-tuning, PyTorch, inference and so on).
+
+  The "Northbeam places this" rule is applied in code. With a key, the model gets the same fields, never the company or location. Its prompts are in [PROMPTS.md](PROMPTS.md).
 - **Signals.**
   - Open roles posted in the last 30 days.
   - Reposts: the same role 21 or more days apart.
   - Bursts: 4 or more roles in one function within 30 days.
-  - News found by Exa and read by the model: funding, new engineering leaders and team growth. Layoffs and acquisitions only add warnings.
+  - News found by Exa. A headline counts only if it names the company and says what happened: a funding round, a new engineering leader or team growth. The headline itself becomes the signal line, so nothing is paraphrased. Layoffs and acquisitions only add warnings.
 - **Score:** *a company ranks higher the more senior ML roles it has open (up to three count) and the newer they are, with extra points when a role was reposted, it is hiring fast or the news shows a fresh funding round or engineering leader; a named hiring manager breaks ties.*
 - **Copy.**
-  - A LinkedIn connection note, which Alex says works best.
+  - A LinkedIn connection note, which Alex says works best. With no model, a template is chosen to match the signal: a new role, a repost with its gap in days, hiring fast, or a quoted news headline.
   - A checker blocks banned openers, compliments, promises, "lists or campaigns" and any number not in the facts. A plain template is the fallback.
   - Notes are rewritten only when the facts change. Old versions are kept, and the page shows "Changed since you approved it".
-- **Model: Claude Opus 5.5,** for accuracy on ambiguous titles like "AI Engineer". [evals/report.md](evals/report.md) has precision and recall against a keyword baseline on the hand-labelled `evals/labels.csv`, the cost per 100 postings and the main error patterns. `reports/spend.md` has total spend against the $25 cap.
+- **Model choice.** None for this run, because no API key was available. The rules classifier costs $0 per 100 postings, and its precision and recall against the title-only keyword baseline are in [evals/report.md](evals/report.md), on the hand-labelled `evals/labels.csv`. The report also covers the main error patterns. Where the rules fail, mostly vague titles such as "AI Engineer" or "Software Engineer, Data", is where Claude Opus 5.5 would be worth adding, at roughly a cent per posting. Model spend for Part B was **$0**, against the $25 cap.
 
 ## Seed list method
 
@@ -51,7 +58,7 @@ The first 178 companies were drafted with an AI assistant from general knowledge
 
 `monday.seed_builder` checks and extends the list from public funding news:
 1. It runs 27 Exa searches (place × industry × round, last 24 months).
-2. The model extracts each round exactly as the article states it.
+2. Rules read single-company headlines such as "Acme raises $20M Series B" for the company, round, amount, city and industry. The model does this instead when a key is set.
 3. Code keeps only companies that fit the ICP and records each source URL in `stage_source`.
 
 Rows whose stage disagrees with the news are listed in `data/seed_candidates.csv` for a human to check. They are never changed automatically. Headcount has no free reliable source, so a company without one carries a "check first" note.
@@ -67,6 +74,7 @@ Every row of an agency's own data (companies, postings, accounts, messages, deci
 3. **SQLite has a single writer.** Thirty runs at 9:00 on Monday would queue.
 4. **Exa's free tier covers about four agencies.**
 5. **Job-board rate limits,** unless postings are fetched once and shared across agencies.
+6. **Rules need upkeep.** The rules classifier and headline reader would need tuning per agency niche. That is where a model pays for itself.
 
 ## What was cut, and why
 
@@ -79,4 +87,4 @@ Every row of an agency's own data (companies, postings, accounts, messages, deci
 
 - **Building it.** Built with Claude (Anthropic) as a coding and writing partner. Claude drafted the architecture, code, tests, prompts and documents.
 - **Afnaan's part.** Afnaan set the scope, did and verified the Part A research (every source was opened), ran and fixed the code, labelled the eval set by hand and reviewed the copy.
-- **Inside the system.** Claude Opus 5.5 classifies postings, reads news and drafts notes, and Exa provides search. Every model output is cached, checked by rules in code and shown to Alex before anything is sent.
+- **Inside the system.** Exa provides public search. Rules do the classifying, reading and drafting for this submission. The Claude path is built and tested offline with a fake model, but was not run: no key was available. Every output is checked by rules in code and shown to Alex before anything is sent.

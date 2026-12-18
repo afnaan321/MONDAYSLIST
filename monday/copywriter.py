@@ -100,20 +100,55 @@ def check_copy(text: str, facts: dict) -> list[str]:
     return issues
 
 
-def template_note(facts: dict) -> str:
-    """Plain fallback that always follows the rules."""
+AGENCY_LINE = ("I run Northbeam Talent, a small London agency that places senior and staff ML engineers "
+               "with Series A to C startups.")
+
+
+def _a(word: str) -> str:
+    """'a' or 'an' before a role title ('an ML Engineer', 'a Senior ML Engineer')."""
+    w = (word or "").strip()
+    return "an" if w[:1].upper() in "AEIO" or w.upper().startswith(("ML", "MLOPS", "NLP", "LLM")) else "a"
+
+
+def template_candidates(facts: dict) -> list[str]:
+    """Notes written from the facts alone, most specific first. Used when no model is available."""
     hello = f"{facts['contact_first_name']}, " if facts["contact_first_name"] else ""
-    when = f" on {facts['signal_date']}" if facts["signal_date"] else ""
-    if facts.get("role_title"):
-        opener = f"{facts['company']} posted a {facts['role_title']} role{when}."
-    else:
-        signal = facts["signal"].split(";")[0].strip().rstrip(".")
-        opener = f"{facts['company']}{when}: {signal[:1].lower() + signal[1:]}."
-    note = (f"{hello}{opener} I place senior ML and data engineers with Series A to C startups in London. "
-            f"Worth connecting? Alex")
-    if len(note) > MAX_CHARS:   # very long titles: drop the role name rather than break the limit
-        note = f"{hello}{facts['company']} is hiring{when}. I place senior ML engineers in London. Worth connecting? Alex"
-    return note
+    company, role = facts["company"], (facts.get("role_title") or "").strip()
+    signal = (facts.get("signal") or "").strip()
+    date_txt = facts.get("signal_date") or ""
+    when = f" on {date_txt}" if date_txt else ""
+    tail = f"{AGENCY_LINE} Worth connecting? Alex"
+    out = []
+    if role:
+        again = re.search(r"posted again (\d+) days later", signal)
+        if again:
+            out.append(f"{hello}{company}'s {role} role went back up{when}, {again.group(1)} days after it first went up. {tail}")
+        if date_txt:
+            out.append(f"{hello}I saw {company} is hiring {_a(role)} {role} (posted {date_txt}). {tail}")
+        out.append(f"{hello}I saw {company} is hiring {_a(role)} {role}. {tail}")
+    elif signal:
+        burst = re.match(r"(\d+) (engineering|data and ML) roles posted since (.+)$", signal)
+        if burst:
+            out.append(f"{hello}I noticed {company} has posted {burst.group(1)} {burst.group(2)} roles since {burst.group(3)}. {tail}")
+        head = signal.split(";")[0].strip().rstrip(".")
+        if facts.get("list") == "open_role":            # a role logged by hand from a careers page
+            out.append(f"{hello}I saw this on {company}'s careers page{when}: {head[:1].lower() + head[1:]}. {tail}")
+        else:                                             # news: quote the headline, never paraphrase it
+            out.append(f'{hello}I read {company}\'s news{when}: "{head}". {AGENCY_LINE} '
+                       f"If ML hiring is part of the plan, worth connecting? Alex")
+            out.append(f"{hello}I read {company}'s news{when}. {AGENCY_LINE} "
+                       f"If ML hiring is part of the plan, worth connecting? Alex")
+    out.append(f"{hello}{company} is hiring{when}. I place senior ML engineers in London. Worth connecting? Alex")
+    return out
+
+
+def template_note(facts: dict) -> str:
+    """The most specific template that passes every copy rule (the last one always does)."""
+    cands = template_candidates(facts)
+    for note in cands:
+        if not check_copy(note, facts):
+            return note
+    return cands[-1]
 
 
 def write_note(client, facts: dict, model: str) -> tuple[str, list[str], float]:

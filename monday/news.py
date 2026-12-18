@@ -5,6 +5,8 @@ For each company that is in scope this week (not excluded, HQ in this week's geo
   2. Free filter: keep articles that carry a date inside the window and name the company.
   3. One model call reads up to 3 of those articles and says, per article, whether it is
      really about this company and what happened (cached by a hash of what was sent).
+     With no model, read_rules() reads the headlines instead (company named in the
+     headline, and a headline that says what happened), at no cost.
   4. Code applies the rules: funding rounds, new engineering or data leaders and stated
      engineering growth become an "other signal"; layoffs and acquisitions become a
      "check first" note; an event older than 30 days is ignored even if the article is new.
@@ -147,6 +149,68 @@ def read_llm(client, company: dict, articles: list[dict], model: str) -> dict:
             "cost_usd": cost_usd(model, resp.usage.input_tokens, resp.usage.output_tokens)}
 
 
+# ---------------------------------------------------------------- reading without a model
+# Used when no model is available. Strict on purpose: the company must be named in the
+# headline, and the headline must say what happened. Anything unclear becomes "other",
+# which never counts as a signal. The headline itself is the signal line (a fact from
+# the source, never a paraphrase), and the article's publication date is the event date.
+RX_ACQUIRED = re.compile(r"\b(acquired by|to be acquired|agrees? to be (acquired|sold)|sold to|snapped up by)\b", re.I)
+RX_LAYOFFS = re.compile(r"\b(layoffs?|lays off|laid off|job cuts|cuts? \d+\s*(jobs|roles|staff|employees)|redundanc\w+|"
+                        r"restructur\w+|shuts? down|enters? administration)\b", re.I)
+RX_FUNDING = re.compile(r"\b(raises?|raised|raising|secures?|secured|closes?|closed|lands?|landed|bags?|bagged|nets?|"
+                        r"announces?|completes?)\b.{0,80}?(funding|round|series [a-e]\b|seed\b|investment|[$£€]\s?\d)|"
+                        r"\bseries [a-e] (funding|round|raise)\b|[$£€]\s?\d[\d.,]*\s?(m|mn|million|bn|billion|k)\b.{0,40}?\b(round|funding|raise)\b",
+                        re.I)
+RX_LEADER_TITLE = re.compile(r"\b(cto|chief technology officer|chief data officer|cdo|vp (of )?engineering|"
+                             r"vice president (of )?engineering|head of (engineering|data|ml|machine learning|ai)|"
+                             r"director of engineering|chief ai officer)\b", re.I)
+RX_LEADER_VERB = re.compile(r"\b(appoints?|appointed|hires?|hired|names?|named|joins?|joined|welcomes?|promotes?|"
+                            r"promoted|taps?|brings? in|new)\b", re.I)
+RX_EXPANSION = re.compile(r"\b(opens?|opening|launch(es|ing)?)\b.{0,30}\b(office|hub|engineering (centre|center|hub)|"
+                          r"tech (centre|center|hub))\b|\b(to |will )?(hire|hiring|recruit\w*|add|create)\s+\d+\s+"
+                          r"(engineers|staff|people|jobs|roles)\b|\bexpand\w*\b.{0,30}\b(engineering|tech|data|ai|product) team\b|"
+                          r"\bdoubl\w+ (its )?(headcount|team)\b", re.I)
+RX_PERSON_AS = re.compile(r"\b(?:appoints?|names?|hires?|welcomes?|promotes?|taps?)\s+(?:former\s+[\w&.'-]+(?:\s+[\w&.'-]+){0,3}\s+)?"
+                          r"([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’-]+){1,2})\s+as\s+(?:its\s+|new\s+|the\s+)*"
+                          r"([A-Za-z][A-Za-z ,&/]+?)\s*(?:$|[.;:|(]|\s[-–—]\s|\sto\s|\sat\s|\sand\s)")
+RX_SITE_SUFFIX = re.compile(r"\s+[|\-–—]\s+[^|\-–—]{2,40}$")
+
+
+def clean_headline(title: str) -> str:
+    t = " ".join((title or "").split())
+    t = RX_SITE_SUFFIX.sub("", t)                    # "... | TechCrunch", "... - UKTN"
+    return t.rstrip(" .")
+
+
+def read_rules(company: dict, articles: list[dict]) -> list[dict]:
+    """Same answer shape as the model's NewsRead items, from headline rules."""
+    pat = name_pattern(company["name"])
+    items = []
+    for i, a in enumerate(articles, 1):
+        head = clean_headline(a["title"])
+        lead = f"{head}. {a['text'][:300]}"
+        item = {"article": i, "about_this_company": bool(pat.search(head)), "kind": "none", "event_date": "",
+                "signal": head, "person_name": "", "person_title": ""}
+        if item["about_this_company"]:
+            if RX_ACQUIRED.search(head):
+                item["kind"] = "acquired"
+            elif RX_LAYOFFS.search(head):
+                item["kind"] = "layoffs"
+            elif RX_FUNDING.search(head):
+                item["kind"] = "funding"
+            elif RX_LEADER_TITLE.search(head) and RX_LEADER_VERB.search(head):
+                item["kind"] = "leader_hire"
+                m = RX_PERSON_AS.search(head) or RX_PERSON_AS.search(lead)
+                if m and RX_LEADER_TITLE.search(m.group(2)):
+                    item["person_name"], item["person_title"] = m.group(1).strip(), m.group(2).strip(" ,")
+            elif RX_EXPANSION.search(head):
+                item["kind"] = "expansion"
+            else:
+                item["kind"] = "other"
+        items.append(item)
+    return items
+
+
 # ---------------------------------------------------------------- rules
 def _day(s: str) -> date | None:
     try:
@@ -215,6 +279,7 @@ def collect(conn, agency_id: str, companies: list[dict], run_date: date, searche
     start = run_date - timedelta(days=config.SIGNAL_MAX_AGE_DAYS)
     budget = exa.ExaBudget(exa_cap)
     stats = {"companies": len(companies), "with_articles": 0, "articles": 0, "model_calls": 0, "cached_reads": 0,
+             "rule_reads": 0,
              "errors": 0, "skipped_budget": 0, "spend_usd": 0.0, "signals": 0, "warnings": 0, "leaders": 0}
     by_company: dict[str, dict] = {}
     if not companies:
@@ -235,6 +300,10 @@ def collect(conn, agency_id: str, companies: list[dict], run_date: date, searche
             continue
         stats["with_articles"] += 1
         stats["articles"] += len(arts)
+        if client is None:                        # no model: read the headlines with rules (free)
+            reads[c["name"]] = {"articles": arts, "items": read_rules(c, arts)}
+            stats["rule_reads"] += 1
+            continue
         h = read_hash(c, arts, model)
         row = conn.execute("SELECT output FROM news_reads WHERE agency_id=? AND read_hash=?", (agency_id, h)).fetchone()
         if row is not None:
@@ -281,9 +350,6 @@ def collect(conn, agency_id: str, companies: list[dict], run_date: date, searche
                     break
         if stop:
             stats["stopped"] = stop
-    elif todo:
-        stats["skipped_budget"] = len(todo)
-        stats["stopped"] = "no model available to read the articles"
 
     for name, r in reads.items():
         found = interpret(r["articles"], r["items"], start, run_date)

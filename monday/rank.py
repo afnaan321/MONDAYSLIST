@@ -131,9 +131,9 @@ def check_first_notes(company: dict, sig: CompanySignals, run_date: date) -> lis
         if p.get("published_source") == "first_seen":
             notes.append("The job board gives no posting date; the date shown is when this system first saw the role")
         if re.search(r"\bai engineer\b", p.get("title") or "", re.I):
-            notes.append(f"'AI Engineer' title: confirm it is ML engineering, not product work on top of an API. Model said: {p.get('reason') or 'n/a'}")
-        if p.get("class_source") == "keyword":
-            notes.append("Classified by the keyword rule because the model was unavailable: confirm the role")
+            notes.append(f"'AI Engineer' title: confirm it is ML engineering, not product work on top of an API. Classifier said: {p.get('reason') or 'n/a'}")
+        if p.get("class_source") == "rules" and p.get("seniority") == "senior" and not re.search(r"\b(senior|sr|staff|principal|lead)\b", p.get("title") or "", re.I):
+            notes.append("Seniority read from the years of experience in the description: confirm the level")
         if any(c in (p.get("location") or "").lower() for c in config.US_CITIES):
             notes.append("US role: in scope from week 3 only")
     if sig.stale_roles:

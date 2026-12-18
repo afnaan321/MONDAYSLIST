@@ -20,7 +20,10 @@ Method (brief B1, "document the method"):
      stage_source column of "in_seed" rows that have none. A stage that differs is never
      changed automatically. A timestamped backup of the seed file is written first.
 
-Usage (from the project folder; needs EXA_API_KEY and ANTHROPIC_API_KEY):
+With no ANTHROPIC_API_KEY (or --no-llm), step 2 is done by headline rules instead of the
+model: only single-company headlines such as "Acme raises $20M Series B" are read.
+
+Usage (from the project folder; needs EXA_API_KEY; ANTHROPIC_API_KEY is optional):
     python -m monday.seed_builder --dry-run       # show the queries and the cost ceiling, spend nothing
     python -m monday.seed_builder                 # write data/seed_candidates.csv
     python -m monday.seed_builder --merge         # and update data/seed_companies.csv
@@ -125,6 +128,87 @@ def collect_articles(responses: dict) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- reading without a model
+# Used when no model is available. It only reads headlines shaped like "<Company> raises
+# <amount> <round>", which is how single-company funding news is written. Round-ups and
+# anything unclear are skipped, and every row still goes to a human in seed_candidates.csv.
+RX_RAISE = re.compile(r"^(?P<co>.+?)\s+(?:raises?|raised|secures?|secured|lands?|landed|bags?|bagged|closes?|closed|"
+                      r"nets?|netted|announces?|completes?|gets?|snags?)\b(?P<rest>.*)$", re.I)
+RX_FUNDING_WORDS = re.compile(r"\b(funding|round|series [a-e]|seed|investment|backing|financing)\b|[$£€]\s?\d", re.I)
+RX_SERIES = re.compile(r"\bseries\s+([a-e])\b", re.I)
+RX_SEED_ROUND = re.compile(r"\b(pre-?seed|seed)\b", re.I)
+RX_AMOUNT = re.compile(r"[$£€]\s?\d[\d.,]*\s?(?:m|mn|million|bn|billion|k)?\b", re.I)
+RX_HEADCOUNT = re.compile(r"\b(\d{2,4})\s+(?:employees|staff|people|team members|strong team)\b", re.I)
+CITY_NAMES = {"london": "London", "manchester": "Manchester", "new york": "New York", "boston": "Boston"}
+INDUSTRY_WORDS_RX = {
+    "fintech": re.compile(r"\b(fintech|payments?|banking|bank|lending|loans?|credit|insurtech|insurance|wealth|"
+                          r"accounting|finance teams?|financial|treasury|fraud|regtech|invoic\w+|spend management)\b", re.I),
+    "healthtech": re.compile(r"\b(healthtech|health ?care|health|clinical|clinicians?|clinics?|patients?|nhs|medical|"
+                             r"medtech|digital health|care homes?|dental|therapy|mental health)\b", re.I),
+    "b2b_saas": re.compile(r"\b(saas|b2b|enterprise|software|platform for (businesses|teams|companies|enterprises)|"
+                           r"workflows?|automation|developer tools?|devtools|ai platform|data platform|"
+                           r"for (businesses|companies|teams|enterprises))\b", re.I),
+    "other": re.compile(r"\b(consumer|shoppers|gamers|dating|hardware|robot\w*|drug discovery|biotech|therapeutics|"
+                        r"crypto|token|blockchain|web3|satellite|battery|ev charging|food|fashion|beauty)\b", re.I),
+}
+
+
+def _company_from(prefix: str) -> str:
+    """'London-based payments startup Acme Pay' -> 'Acme Pay' (the trailing run of capitalised words)."""
+    tokens = [t for t in prefix.replace("\u2019", "'").split() if t]
+    keep = []
+    for t in reversed(tokens):
+        if (t[:1].isupper() or t[:1].isdigit() or t in ("&", "and")) and not t.endswith("'s") and "-based" not in t.lower():
+            keep.insert(0, t)
+            if len(keep) == 4:
+                break
+        else:
+            break
+    while keep and keep[0] in ("&", "and"):
+        keep.pop(0)
+    return " ".join(keep).strip(" ,:;'\"")
+
+
+def _city_from(text: str) -> str:
+    low = text.lower()
+    for key, name in CITY_NAMES.items():
+        if re.search(rf"\b{key}[- ]based\b|\bbased in {key}\b|\b{key}-headquartered\b|\bheadquartered in {key}\b", low):
+            return name
+    for key, name in CITY_NAMES.items():
+        if re.search(rf"\b{key}\b", low[:200]):         # a city in the headline or opening words
+            return name
+    return ""
+
+
+def _industry_from(text: str) -> str:
+    scores = {k: len(rx.findall(text)) for k, rx in INDUSTRY_WORDS_RX.items()}
+    best = max(scores, key=lambda k: scores[k])
+    return best if scores[best] > 0 else "other"
+
+
+def extract_rules(batch: list[dict]) -> list[dict]:
+    """Same item shape as the model's RaiseBatch, from headline rules."""
+    items = []
+    for i, a in enumerate(batch, 1):
+        head = " ".join((a["title"] or "").split())
+        m = RX_RAISE.match(head)
+        if not m or not RX_FUNDING_WORDS.search(m.group("rest") + " " + a["text"][:200]):
+            continue
+        company = _company_from(m.group("co"))
+        if not company:
+            continue
+        lead = f"{head}. {a['text'][:600]}"
+        series = RX_SERIES.search(head) or RX_SERIES.search(a["text"][:400])
+        rnd = f"Series {series.group(1).upper()}" if series else ("Seed" if RX_SEED_ROUND.search(head) else "Not stated")
+        amount = RX_AMOUNT.search(head) or RX_AMOUNT.search(a["text"][:400])
+        hc = RX_HEADCOUNT.search(a["text"])
+        items.append({"article": i, "company": company, "hq_city": _city_from(lead), "hq_country": "",
+                      "industry": _industry_from(lead), "round": rnd, "round_date": "",
+                      "amount": amount.group(0).strip() if amount else "", "headcount": hc.group(1) if hc else "",
+                      "what_they_do": ""})
+    return items
+
+
 # ---------------------------------------------------------------- model
 def model_input(batch: list[dict]) -> str:
     parts = []
@@ -155,6 +239,11 @@ def read_all(conn, client, articles: list[dict], model: str, max_spend: float, w
     batches = [articles[i:i + BATCH] for i in range(0, len(articles), BATCH)]
     stats["batches"] = len(batches)
     found, todo = [], []
+    if client is None:                             # no model: headline rules, free and instant
+        for b in batches:
+            found += pair(b, extract_rules(b))
+        stats["read_by"] = "rules"
+        return found, stats
     for b in batches:
         h = hashlib.sha256(f"{model}|{PROMPT_VERSION}|{model_input(b)}".encode("utf-8")).hexdigest()
         row = conn.execute("SELECT output FROM news_reads WHERE agency_id=? AND read_hash=?", (A, h)).fetchone()
@@ -355,6 +444,7 @@ def main(argv=None) -> int:
     ap.add_argument("--date", help="treat this as today, YYYY-MM-DD (default: today)")
     ap.add_argument("--merge", action="store_true", help="update data/seed_companies.csv (a backup is kept)")
     ap.add_argument("--dry-run", action="store_true", help="print the queries and cost ceiling, spend nothing")
+    ap.add_argument("--no-llm", action="store_true", help="read the articles with rules even if a model key is set")
     args = ap.parse_args(argv)
 
     try:
@@ -377,11 +467,14 @@ def main(argv=None) -> int:
     if not key:
         print("EXA_API_KEY is not set. In PowerShell:  $env:EXA_API_KEY = \"your key\"")
         return 2
-    try:
-        client = classify.make_client()
-    except Exception as e:  # noqa: BLE001
-        print(f"Model client could not start ({type(e).__name__}: {e}). Set ANTHROPIC_API_KEY.")
-        return 2
+    client = None
+    if args.no_llm or not classify.model_key_present():
+        print("No model: reading the articles with headline rules (no model spend).")
+    else:
+        try:
+            client = classify.make_client()
+        except Exception as e:  # noqa: BLE001
+            print(f"Model client could not start ({type(e).__name__}: {e}). Using headline rules instead.")
 
     conn = connect()
     try:
@@ -397,8 +490,11 @@ def main(argv=None) -> int:
         found, ms = read_all(conn, client, articles, args.model, args.max_spend)
     finally:
         conn.close()
-    print(f"Model: {ms['model_calls']} calls (${ms['spend_usd']:.3f}), {ms['cached']} cached batches, "
-          f"{ms['errors']} errors, {ms['skipped_budget']} skipped by the cap")
+    if ms.get("read_by") == "rules":
+        print(f"Read {len(articles)} articles with headline rules (no model)")
+    else:
+        print(f"Model: {ms['model_calls']} calls (${ms['spend_usd']:.3f}), {ms['cached']} cached batches, "
+              f"{ms['errors']} errors, {ms['skipped_budget']} skipped by the cap")
 
     best, dropped = candidates(found, args.include_us)
     rows = compare_with_seed(best, load_seed())

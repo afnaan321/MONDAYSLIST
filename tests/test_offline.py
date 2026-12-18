@@ -207,6 +207,25 @@ class WeeklyRunTests(unittest.TestCase):
         self.assertEqual(exa.calls, exa_calls, "a re-run must not pay Exa again")
         self.assertEqual(self.client.calls, model_calls, "a re-run must not pay the model again")
 
+    def test_runs_without_a_model(self):
+        """No ANTHROPIC_API_KEY: rules classifier, rules news reading and templates, end to end."""
+        exa = FakeExa()
+        seeds = self.seed + [seed("Quietco")]
+        boards = dict(self.boards, Quietco=[])
+        stats = run.run_weekly(self.conn, RUN1, client=None, model="claude-opus-5-5", max_spend=5.0,
+                               reader=FakeBoards(boards), seed_rows=seeds, manual={}, workers=2, searcher=exa)
+        self.assertGreater(stats["classify"]["by_rules"], 0)
+        self.assertEqual(self.client.calls, 0, "no model call may be made without a model")
+        q = self.conn.execute("SELECT * FROM accounts WHERE company='Quietco'").fetchone()
+        self.assertEqual(q["list"], "other_signal")
+        self.assertTrue(q["signal_line"].startswith("Quietco raises $20M Series B"))
+        self.assertEqual(q["contact"], "Jane Doe, CTO")
+        lumenco = self.conn.execute("SELECT * FROM accounts WHERE company='Lumenco'").fetchone()
+        self.assertEqual(lumenco["list"], "open_role")
+        for m in self.conn.execute("SELECT * FROM messages"):
+            self.assertIsNone(m["rule_issues"], m["body"])
+            self.assertLessEqual(len(m["body"]), 300)
+
     def test_review_page_renders_and_records_decision(self):
         self.weekly(RUN1)
         original = db.DB_PATH
@@ -275,6 +294,55 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(sum(dropped.values()), 2)
         rows = seed_builder.compare_with_seed(best, [{"name": "ACME", "stage": "Series A"}])
         self.assertEqual(rows[0]["status"], "in_seed_stage_differs")
+
+    def test_rules_classifier(self):
+        def yes(title, description=""):
+            return classify.classify_rules({"title": title, "department": "Engineering", "description": description})["places"]
+        self.assertEqual(yes("Senior Machine Learning Engineer"), 1)
+        self.assertEqual(yes("Staff ML Platform Engineer"), 1)
+        self.assertEqual(yes("Senior Data Engineer"), 1)        # the company-level DE rule is applied later
+        self.assertEqual(yes("Senior Software Engineer, Machine Learning"), 1)
+        self.assertEqual(yes("Senior AI Engineer", "You will train and fine-tune models in PyTorch."), 1)
+        self.assertEqual(yes("Senior AI Engineer", "Build product features on top of the OpenAI API."), 0)
+        self.assertEqual(yes("Head of Machine Learning"), 0)
+        self.assertEqual(yes("Machine Learning Engineer II"), 0)
+        self.assertEqual(yes("Senior Data Scientist"), 0)
+        self.assertEqual(yes("Engineering Manager, ML"), 0)
+
+    def test_news_rules_reader(self):
+        c = {"name": "Conduct", "industry": "b2b_saas", "hq": "London"}
+        arts = [{"title": t, "text": "", "published": date(2026, 12, 10), "url": f"https://example.com/{i}"}
+                for i, t in enumerate(["Conduct raises $100M Series B to expand its London team | Sifted",
+                                       "Conduct appoints Jane Doe as CTO",
+                                       "Conductive inks market grows",
+                                       "Conduct launches new AI agent"])]
+        items = news.read_rules(c, arts)
+        self.assertEqual([i["kind"] for i in items], ["funding", "leader_hire", "none", "other"])
+        self.assertEqual(items[0]["signal"], "Conduct raises $100M Series B to expand its London team")
+        self.assertEqual((items[1]["person_name"], items[1]["person_title"]), ("Jane Doe", "CTO"))
+
+    def test_templates_follow_the_copy_rules(self):
+        news_facts = copywriter.build_facts("Conduct", "Henry Thompson, CTO", "Conduct raises $100M Series B to expand its London team",
+                                            date(2026, 12, 10), "other_signal", "")
+        note = copywriter.template_note(news_facts)
+        self.assertEqual(copywriter.check_copy(note, news_facts), [])
+        self.assertTrue(note.startswith("Henry, ") and '"Conduct raises $100M Series B' in note)
+        repost = copywriter.build_facts("Lumen Ledger", "Priya Nair, Head of Data Science",
+                                        "Senior ML Engineer, Fraud (London), posted 2 Dec 2026; first posted 9 Nov 2026, posted again 23 days later",
+                                        date(2026, 12, 2), "open_role", "Senior ML Engineer, Fraud")
+        note = copywriter.template_note(repost)
+        self.assertEqual(copywriter.check_copy(note, repost), [])
+        self.assertIn("went back up on 2 Dec, 23 days after", note)
+
+    def test_seed_rules_read_headlines(self):
+        batch = [{"title": "London-based payments startup Acme Pay raises $20M Series B", "text": "Acme Pay builds payment and lending tools.",
+                  "published": date(2026, 6, 1), "url": "u1"},
+                 {"title": "The 10 biggest UK funding rounds this week", "text": "", "published": date(2026, 6, 1), "url": "u2"}]
+        items = seed_builder.extract_rules(batch)
+        self.assertEqual(len(items), 1)
+        it = items[0]
+        self.assertEqual((it["company"], it["hq_city"], it["industry"], it["round"], it["amount"]),
+                         ("Acme Pay", "London", "fintech", "Series B", "$20M"))
 
     def test_us_waits_for_week_3(self):
         from monday import config
