@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+data/monday.db*
+out/
+.env
+data/*.backup-*.csv
